@@ -1,7 +1,6 @@
-const CACHE_NAME = 'lectory-app-v1';
+const CACHE_NAME = 'lectory-app-v2';
 const ASSETS_TO_CACHE = [
   '/',
-  '/index.html',
   '/manifest.webmanifest',
   '/favicon.svg'
 ];
@@ -40,11 +39,12 @@ self.addEventListener('fetch', (event) => {
         return cachedResponse;
       }
       return fetch(event.request).then((networkResponse) => {
-        // Cache newly fetched static assets on the fly
+        // Cache newly fetched static assets on the fly (skip redirects)
         if (
           networkResponse &&
           networkResponse.status === 200 &&
-          (event.request.url.startsWith(self.location.origin))
+          !networkResponse.redirected &&
+          event.request.url.startsWith(self.location.origin)
         ) {
           const responseToCache = networkResponse.clone();
           caches.open(CACHE_NAME).then((cache) => {
@@ -52,6 +52,10 @@ self.addEventListener('fetch', (event) => {
           });
         }
         return networkResponse;
+      }).catch(() => {
+        if (event.request.mode === 'navigate') {
+          return caches.match('/');
+        }
       });
     })
   );

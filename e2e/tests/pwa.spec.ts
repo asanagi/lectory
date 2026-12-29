@@ -29,6 +29,9 @@ test.describe('Lectory App PWA & Offline Resilience', () => {
     });
     expect(swScriptUrl).toContain('/sw.js');
 
+    // Reload once online so the active SW populates JS/CSS bundle cache entries
+    await page.reload({ waitUntil: 'networkidle' });
+
     // Simulate network disconnect and reload
     await context.setOffline(true);
     await page.reload({ waitUntil: 'domcontentloaded' });
