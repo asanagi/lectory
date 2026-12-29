@@ -2,3 +2,9 @@
 name = "app"
 compatibility_date = "2024-09-23"
 assets = { directory = "./dist", not_found_handling = "single-page-application" }
+
+[env.staging]
+name = "lectory-app-staging"
+routes = [
+  { pattern = "staging.app.lectory.dev", custom_domain = true }
+]

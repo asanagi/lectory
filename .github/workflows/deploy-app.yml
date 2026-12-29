@@ -1,29 +1,118 @@
-# Deploy the app shell to Cloudflare Workers on every push to main
-name: Deploy app shell
+# .github/workflows/deploy-app.yml
+name: Deploy App Shell (Gated)
 
 on:
   push:
     branches: [main]
     paths:
       - 'app/**'
+      - 'e2e/**'
+      - '.github/workflows/deploy-app.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'e2e/**'
       - '.github/workflows/deploy-app.yml'
 
 jobs:
-  deploy:
+  lint-typecheck:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-      - name: Build the app
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+
+  component-tests:
+    needs: lint-typecheck
+    runs-on: ubuntu-latest
+    defaults:
+      run:
         working-directory: app
-        run: |
-          npm ci
-          npm run build
-      - name: Deploy to Cloudflare Workers
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: npm test
+
+  deploy-staging:
+    needs: component-tests
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://staging.app.lectory.dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
         working-directory: app
+      - run: npm run build
+        working-directory: app
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: app
+          command: deploy --env staging
+
+  e2e-staging:
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: e2e/package-lock.json
+      - run: npm ci
+        working-directory: e2e
+      - run: npx playwright install --with-deps chromium
+        working-directory: e2e
+      - run: npx playwright test tests/pwa.spec.ts
+        working-directory: e2e
         env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: npx wrangler deploy
+          APP_E2E_URL: https://staging.app.lectory.dev
+
+  promote-prod:
+    needs: e2e-staging
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://app.lectory.dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+        working-directory: app
+      - run: npm run build
+        working-directory: app
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: app
+          command: deploy

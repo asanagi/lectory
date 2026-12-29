@@ -1,3 +1,9 @@
 name = "web"
 compatibility_date = "2024-09-23"
 assets = { directory = "./dist" }
+
+[env.staging]
+name = "lectory-web-staging"
+routes = [
+  { pattern = "staging.lectory.dev", custom_domain = true }
+]
